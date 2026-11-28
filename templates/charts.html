@@ -1,0 +1,85 @@
+<section class="overview" aria-labelledby="overview-title">
+  <div class="section-head">
+    <div>
+      <h2 id="overview-title">Library overview</h2>
+      <p>{% if view.partial %}Partial library &middot; {{ view.games|length }} available titles{% elif view.stale %}Last successful snapshot &middot; {{ view.games|length }} titles{% else %}All {{ view.games|length }} titles in this snapshot{% endif %}. Filters apply to the game list below.</p>
+    </div>
+    <a class="list-link" href="#game-list">Game list <span aria-hidden="true">&darr;</span></a>
+  </div>
+
+  <div class="chart-grid">
+    <section class="chart-card" aria-labelledby="breakdown-title">
+      <h3 id="breakdown-title">Playtime breakdown</h3>
+      <p class="chart-unit">Share of titles by playtime status</p>
+      <div class="breakdown-plot">
+        <div class="ring">
+          <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
+            <g transform="rotate(-90 60 60)" fill="none" stroke-width="12">
+              <circle class="ring-track" cx="60" cy="60" r="51"/>
+              {% for s in charts.breakdown if s.count %}
+              <circle class="arc arc-{{ s.status }}" cx="60" cy="60" r="51" pathLength="100"
+                      stroke-dasharray="{{ s.percent }} 100" stroke-dashoffset="{{ -s.start }}"/>
+              {% endfor %}
+            </g>
+          </svg>
+          <div class="ring-label"><strong>{{ '{:,}'.format(view.games|length) }}</strong><span>{{ 'title' if view.games|length == 1 else 'titles' }}</span></div>
+        </div>
+        <ul class="legend">
+          {% for s in charts.breakdown %}
+          <li><span class="legend-name"><i class="swatch swatch-{{ s.status }}" aria-hidden="true"></i>{{ statuses[s.status] }}</span>
+              <strong>{{ '{:,}'.format(s.count) }}</strong>
+              <span class="legend-share">{{ '{:.1f}%'.format(s.percent) if view.games else '—' }}</span></li>
+          {% endfor %}
+        </ul>
+      </div>
+    </section>
+
+    <section class="chart-card" aria-labelledby="concentration-title">
+      <h3 id="concentration-title">Playtime concentration</h3>
+      <p class="chart-unit">Cumulative share of known lifetime minutes</p>
+      {% if charts.curve %}
+      <div class="curve-plot" aria-hidden="true">
+        <div class="y-axis"><span>100%</span><span>50%</span><span>0%</span></div>
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" focusable="false">
+          {% set points %}{% for x, share in charts.curve %}{{ '%.5f,%.5f'|format(x, 100-share) }} {% endfor %}{% endset %}
+          <polygon class="curve-area" points="0,100 {{ points }} 100,100"/>
+          <path class="grid-lines" d="M0 0H100 M0 50H100 M0 100H100" vector-effect="non-scaling-stroke"/>
+          <polyline class="curve-line" points="{{ points }}" vector-effect="non-scaling-stroke"/>
+        </svg>
+        <div class="x-axis"><span>0</span><span>Titles ranked by hours</span><span>{{ '{:,}'.format(charts.breakdown[0].count) }}</span></div>
+      </div>
+      <dl class="milestones" aria-label="Cumulative shares by game rank">
+        {% for rank, share in charts.checkpoints %}<div><dt>Top {{ rank }}</dt><dd>{{ '{:.1f}%'.format(share) }}</dd></div>{% endfor %}
+      </dl>
+      {% else %}
+      <p class="chart-empty">{% if charts.known_titles %}Known playtime totals zero minutes. A share cannot be calculated.{% elif view.games %}Playtime is unknown for every available title.{% else %}This snapshot contains no titles.{% endif %}</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <section class="chart-card ranking" aria-labelledby="ranking-title">
+    <div class="ranking-head">
+      <div><h3 id="ranking-title">Most-played games</h3><p class="chart-unit">Up to 10 titles ranked by lifetime hours</p></div>
+      <div class="hours-total">
+        <span>Known lifetime hours</span>
+        <strong>{% if charts.known_titles %}{{ '{:,.2f}'.format(charts.known_minutes / 60) }} <small>h</small>{% else %}&mdash;{% endif %}</strong>
+      </div>
+    </div>
+    {% if charts.ranked %}
+    <ol class="rank-list" aria-label="Games by lifetime hours">
+      {% for game in charts.ranked %}
+      <li>
+        <span class="rank-no" aria-hidden="true">{{ '%02d'|format(loop.index) }}</span>
+        <span class="rank-title">{{ game.title }}</span>
+        <svg class="rank-bar" viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+          <rect class="bar-track" width="100" height="1"/>
+          <rect class="bar-fill" width="{{ 100 * game.minutes / charts.ranked[0].minutes }}" height="1"/>
+        </svg>
+        <span class="rank-hours">{{ '{:,.2f}'.format(game.minutes / 60) }} h</span>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}<p class="chart-empty">No titles with positive recorded playtime to rank.</p>{% endif %}
+  </section>
+  {% if genre_data is defined %}{% include 'genre_chart.html' %}{% endif %}
+</section>

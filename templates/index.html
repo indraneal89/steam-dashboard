@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Steam library · SteamDashboard</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='library.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='charts.css') }}">
+  {% if genre_data is defined %}<link rel="stylesheet" href="{{ url_for('static', filename='genres.css') }}">{% endif %}
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <p class="source">{{ source_name }}</p>
+      <h1>Steam library</h1>
+      <p class="sync">{% if view.synced_at %}Last successful {% if source_name == 'Steam Web API' %}sync{% else %}load{% endif %}
+        <time datetime="{{ view.synced_at.isoformat() }}">{{ view.synced_at.strftime('%Y-%m-%d %H:%M UTC') }}</time>{% if view.stale %} · Stale{% endif %}
+        {% else %}No successful sync yet{% endif %}</p>
+    </div>
+    <form method="post" action="{{ url_for('refresh') }}">
+      <input type="hidden" name="token" value="{{ token }}">
+      {% for key, value in current.items() %}{% if key == 'genre' %}
+        {% for choice in value %}<input type="hidden" name="genre" value="{{ choice }}">{% endfor %}
+      {% else %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endif %}{% endfor %}
+      <button type="submit">Refresh</button>
+    </form>
+  </header>
+
+  {% if view.message %}<p class="notice" role="status">{{ view.message }}
+    {% if view.stale %}Showing the last successful snapshot.{% elif view.partial %}Showing available rows only.{% endif %}</p>{% endif %}
+
+  {% if charts is defined %}
+    {% if charts %}{% include 'charts.html' %}{% endif %}
+  {% else %}
+  <dl class="totals">
+    <div><dt>{{ 'Visible titles' if view.partial else 'Titles' }}</dt><dd>{{ view.games|length if view.synced_at or view.partial else '—' }}</dd></div>
+    {% for value in ('played','zero','unknown') %}<div><dt>{{ statuses[value] }}</dt><dd>{{ counts[value] if view.synced_at or view.partial else '—' }}</dd></div>{% endfor %}
+  </dl>
+  {% endif %}
+
+  <h2 class="list-title" id="game-list">Game list</h2>
+  <form class="filters" action="{{ url_for('index', _anchor='game-list') }}" method="get" role="search">
+    <label>Search titles<input name="q" type="search" maxlength="250" placeholder="Game title" value="{{ current.q }}"></label>
+    <label>Playtime<select name="status"><option value="">All statuses</option>
+      {% for key, label in statuses.items() %}<option value="{{ key }}" {% if key == current.status %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    <label>Sort by<select name="sort">
+      {% for key, label in sorts.items() %}<option value="{{ key }}" {% if key == current.sort %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select></label>
+    {% if genre_data is defined %}{% include 'genre_picker.html' %}{% endif %}
+    <button class="primary" type="submit">Apply</button>
+  </form>
+
+  <div class="result-bar">
+    <span>{{ (games|length ~ ' of ' ~ view.games|length ~ ' titles') if view.synced_at or view.partial else 'Library unavailable' }}</span>
+    {% if view.synced_at or view.partial %}<a href="{{ url_for('download', **current) }}">Export {{ 'partial ' if view.partial else '' }}CSV <span aria-hidden="true">↓</span></a>{% endif %}
+  </div>
+  <table>
+    <caption class="sr-only">Filtered Steam titles and lifetime playtime</caption>
+    <thead><tr><th scope="col">Game</th><th scope="col">Playtime</th><th scope="col" class="hours">Hours</th></tr></thead>
+    <tbody>
+    {% for game in games %}
+      <tr><th scope="row">{{ game.title }}<small>App {{ game.appid }}</small>
+        {% if genre_data is defined %}{% set info = genre_data.by_id[game.appid] %}
+        <div class="game-genres" aria-label="Store genres">{% if info.labels %}{% for label in info.labels %}<span>{{ label }}</span>{% endfor %}{% else %}
+          <em>{{ {'uncategorized':'Uncategorized', 'pending':'Genres pending', 'unavailable':'Genres unavailable'}[info.state] }}</em>{% endif %}</div>
+        {% endif %}</th>
+        <td><span class="state {{ game.status }}">{{ statuses[game.status] }}</span></td>
+        <td class="hours">{{ game.hours if game.minutes is not none else '—' }}</td></tr>
+    {% else %}
+      <tr><td colspan="3" class="empty">{% if view.synced_at or view.partial %}No games match this view.{% else %}No verified library is available.{% endif %}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</main>
+</body>
+</html>

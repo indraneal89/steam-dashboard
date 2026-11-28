@@ -1,0 +1,42 @@
+.genre-chart { margin-top: 14px; scroll-margin-top: 16px; }
+.genre-coverage, .genre-foot, .genre-notice { color: #b3c6cf; font-size: .85rem; line-height: 1.45; margin: 12px 0 0; }
+.genre-coverage strong { color: #e7eff3; }
+.genre-notice { color: #e9ca8d; }
+.genre-bars { list-style: none; padding: 0; margin: 14px 0 0; }
+.genre-row { padding: 13px 0 8px; border-top: 1px solid #334652; }
+.genre-row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; margin-bottom: 6px; }
+.genre-row h4 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.genre-row h4 span { margin-left: 4px; color: #bdcdd5; font-size: .8rem; font-weight: 400; white-space: nowrap; }
+.genre-rate { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 7px; font-size: .79rem; line-height: 1.45; color: #b7c7d2; }
+.genre-rate strong { color: #d4e3f9; }
+.genre-stack { display: block; width: 100%; height: 65px; overflow: visible; }
+.genre-segment { cursor: pointer; }
+.segment-played { --segment-color: #83dfc5; }
+.segment-zero { --segment-color: #88aff1; }
+.segment-unknown { --segment-color: #e9bc7d; }
+.stack-strip { fill: var(--segment-color); }
+.segment-target { fill: transparent; }
+.segment-label { fill: #cfdee6; font: .78rem Inter, "Segoe UI", sans-serif; }
+.segment-count { fill: var(--segment-color, #bcc6cd); font-size: .94rem; font-weight: 650; }
+.genre-segment .segment-label { text-decoration: underline; }
+.segment-empty .segment-label { fill: #abbac5; }
+.genre-segment:hover .segment-target, .genre-segment:focus-visible .segment-target { fill: #243846; }
+.genre-segment:focus-visible .segment-target, .genre-segment:focus-visible .stack-strip { stroke: #fff; stroke-width: 2px; }
+.genre-segment:focus-visible { outline: none; }
+@media (max-width: 540px) {
+  .genre-row-head { display: block; }
+  .genre-rate { margin-top: 3px; }
+}
+.genre-picker { grid-column: 1 / -1; grid-row: 2; border: 1px solid #435661; border-radius: 6px; }
+.genre-picker summary { cursor: pointer; padding: 10px 12px; min-height: 42px; font-size: .9rem; }
+.genre-picker summary span { color: #b1c1cd; margin-left: 6px; }
+.genre-picker fieldset { margin: 2px 12px 12px; border: none; padding: 0; }
+.genre-picker legend { font-size: .79rem; color: #b3c6cf; margin-bottom: 6px; }
+.genre-choices { display: flex; flex-wrap: wrap; gap: 6px 10px; }
+.genre-choices label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: #dae6eb; min-height: 32px; overflow-wrap: anywhere; }
+.genre-choices input { width: 16px; min-height: 0; height: 16px; accent-color: #90dcd4; margin: 0; }
+.genre-picker fieldset a { display: inline-block; margin-top: 8px; font-size: .85rem; }
+.game-genres { display: flex; flex-wrap: wrap; gap: 3px 6px; margin-top: 5px; font-size: .77rem; font-weight: 400; color: #bdcfdc; }
+.game-genres span { border-radius: 3px; background: #22323d; padding: 2px 5px; overflow-wrap: anywhere; }
+.game-genres em { font-style: normal; color: #a9bac3; }
+@media (max-width: 650px) { .genre-picker { grid-row: 3; } }

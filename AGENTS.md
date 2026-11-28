@@ -1,0 +1,1 @@
+Never leak or expose any credentials such as the steam API key

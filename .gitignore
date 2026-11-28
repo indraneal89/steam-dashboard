@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.py[cod]
+
+# Local data and credentials
+.env
+.env.*
+*.sqlite3*
+*.db
+*.log
+*.csv
+library-*.json
