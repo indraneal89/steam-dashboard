@@ -1,43 +1,32 @@
-<section class="chart-card genre-chart" aria-labelledby="genre-chart-title" id="genre-chart">
-  <h3 id="genre-chart-title">Library by genre</h3>
-  <p class="chart-unit">Bar length shows the number of titles in each Steam Store genre across the {{ 'available partial library' if view.partial else 'full snapshot' }}. A title counts once in every genre it belongs to.</p>
-  <p class="genre-coverage"><strong>{{ genre_data.coverage.known }} of {{ view.games|length }}</strong> titles have Store genres.
-    {{ genre_data.coverage.uncategorized }} uncategorized &middot; {{ genre_data.coverage.pending }} pending &middot; {{ genre_data.coverage.unavailable }} unavailable.</p>
-  {% if genre_data.note %}<p class="genre-notice">{{ genre_data.note }}</p>{% endif %}
-  {% if live_genres and genre_data.coverage.pending %}<p class="genre-foot"><a href="{{ url_for('index', _anchor='genre-chart', **current) }}">Reload coverage</a> to see background lookup progress. Store requests follow the existing cache and retry schedule.</p>{% endif %}
-  {% if genre_data.bars %}
-  <p class="genre-foot">Played means positive minutes, unplayed means zero, and unknown means playtime is unavailable. Unplayed share divides unplayed titles by played plus unplayed titles.</p>
-  <ul class="genre-bars" aria-label="Playtime by Steam Store genre">
-    {% for bar in genre_data.bars %}
-    <li class="genre-row">
-      <div class="genre-row-head">
-        <h4>{{ bar.label }} <span>{{ bar.total }} {{ 'title' if bar.total == 1 else 'titles' }}</span></h4>
-        <div class="genre-rate">
-          {% if bar.unplayed_share is not none %}<strong>{{ '%.1f%%'|format(bar.unplayed_share) }} unplayed</strong>
-          <span>{{ bar.unplayed }} of {{ bar.known }} with known playtime</span>
-          {% else %}<strong>Unplayed share unavailable</strong><span>No titles with known playtime</span>{% endif %}
-        </div>
-      </div>
-      <svg class="genre-stack" role="group" aria-label="{{ bar.label }} playtime breakdown">
-        <rect class="bar-track" x="0" y="2" width="100%" height="16" rx="2" aria-hidden="true"/>
-        {% set ns = namespace(offset=0) %}
-        {% for status, label, count in [('played','Played',bar.played), ('zero','Unplayed',bar.unplayed), ('unknown','Unknown',bar.unknown)] %}
-        {% set column = loop.index0 * 100 / 3 %}
-        {% if count %}<a class="genre-segment segment-{{ status }}" tabindex="0"
-             aria-label="{{ bar.label }}, {{ label|lower }}, {{ count }} {{ 'title' if count == 1 else 'titles' }}"
-             href="{{ url_for('index', genre=bar.key, status=status, q=current.q, sort=current.sort, _anchor='game-list') }}">
-          <rect class="stack-strip" x="{{ 100 * ns.offset / genre_data.bars[0].total }}%" y="2"
-                width="{{ 100 * count / genre_data.bars[0].total }}%" height="16"/>
-        {% else %}<g class="segment-empty" role="group" aria-label="{{ label }}, zero titles">{% endif %}
-          <rect class="segment-target" x="{{ column }}%" y="23" width="32.8%" height="39" rx="3"/>
-          <text class="segment-label" x="{{ column }}%" dx="3" y="37">{{ label }}</text>
-          <text class="segment-count" x="{{ column }}%" dx="3" y="56">{{ '{:,}'.format(count) }}</text>
-        {% if count %}</a>{% else %}</g>{% endif %}
-        {% set ns.offset = ns.offset + count %}
-        {% endfor %}
-      </svg>
-    </li>
+{% macro rows(bars) %}
+<ul class="genre-bars" aria-label="Playtime by genre">
+{% for bar in bars %}<li class="genre-row">
+  <a class="genre-name" href="{{ list_url(genre=[bar.key],status='') }}"><strong>{{ bar.label }}</strong><span>{{ bar.total }} {{ 'title' if bar.total == 1 else 'titles' }}</span></a>
+  <svg class="genre-stack" role="group" aria-label="{{ bar.label }} playtime breakdown">
+    {% set ns=namespace(offset=0) %}
+    {% for status,label,count in [('played','played',bar.played),('zero','unplayed',bar.unplayed),('unknown','unknown',bar.unknown)] %}
+      {% set col=loop.index0*100/3 %}
+      {% if count %}<a class="genre-segment segment-{{ status }}" tabindex="0" aria-label="{{ bar.label }}: {{ count }} {{ label }}" href="{{ list_url(genre=[bar.key],status=status) }}">
+        <rect class="stack-strip" x="{{ 100*ns.offset/bar.total }}%" y="0" width="{{ 100*count/bar.total }}%" height="14"/>
+      {% else %}<g class="segment-empty">{% endif %}
+        <rect class="segment-target" x="{{ col }}%" y="16" width="33%" height="28"/>
+        <text class="segment-count" x="{{ col+1 }}%" y="36">{{ count }}</text>
+      {% if count %}</a>{% else %}</g>{% endif %}{% set ns.offset=ns.offset+count %}
     {% endfor %}
-  </ul>
-  {% else %}<p class="chart-empty">No titles in this snapshot have a listed Store genre.</p>{% endif %}
+  </svg>
+  <div class="genre-rate">{% if bar.known %}<strong>{{ '%.1f%%'|format(bar.unplayed_share) }} unplayed</strong><small>{{ bar.unplayed }} of {{ bar.known }} with known playtime</small>{% else %}<strong>Unplayed share unavailable</strong><small>No titles with known playtime</small>{% endif %}</div>
+</li>{% endfor %}</ul>
+{% endmacro %}
+<section class="chart-card genre-chart" id="genre-chart" aria-labelledby="genre-chart-title">
+  <div class="genre-toolbar"><h3 id="genre-chart-title">Library by genre</h3>
+  <nav class="toggle" aria-label="Genre order">{% for key,label in [('titles','Most titles'),('unplayed','Unplayed share')] %}<a href="{{ url_for('index',_anchor='genre-chart',**dict(current,gsort=key)) }}"{% if current.gsort==key %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</nav></div>
+  <p class="chart-unit">Each bar represents all titles in its genre across the {{ 'available partial library' if view.partial else 'full snapshot' }}. Games count once in each of their genres. Unplayed share uses titles with known playtime.</p>
+  <p class="series-legend"><span><i class="swatch swatch-played"></i>Played</span><span><i class="swatch swatch-zero"></i>Unplayed</span><span><i class="swatch swatch-unknown"></i>Unknown playtime</span></p>
+  {% if genre_data.bars %}{{ rows(genre_data.bars[:8]) }}
+    {% if genre_data.bars|length>8 %}<details><summary>Show all {{ genre_data.bars|length }} genres</summary>{{ rows(genre_data.bars[8:]) }}</details>{% endif %}
+  {% else %}<p>No titles in this snapshot have a listed Store genre.</p>{% endif %}
+  <p class="genre-coverage"><strong>{{ genre_data.coverage.known }} of {{ view.games|length }}</strong> titles have Store genres.
+    {{ genre_data.coverage.uncategorized }} uncategorized · {{ genre_data.coverage.pending }} pending · {{ genre_data.coverage.unavailable }} unavailable.
+    {% if live_genres and genre_data.coverage.pending %}About {{ genre_eta }} min left at the normal request rate. <a href="{{ url_for('index',_anchor='genre-chart',**current) }}">Reload coverage</a> to see background progress.{% endif %}</p>
+  {% if genre_data.note %}<p class="genre-notice">{{ genre_data.note }}</p>{% endif %}
 </section>

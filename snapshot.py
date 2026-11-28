@@ -5,7 +5,7 @@ import time
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from threading import Lock
+from threading import Condition, Thread
 
 from library_data import Game, SyncError, valid_appid, valid_minutes
 
@@ -72,44 +72,66 @@ class LibraryView:
     stale: bool
     partial: bool
     message: str
+    refreshing: bool = False
 
 
 class Library:
-    def __init__(self, fetch, cache=None, now=None, timer=time.monotonic):
+    def __init__(self, fetch, cache=None, now=None, timer=time.monotonic, history=None):
+        self.history = history
         self.fetch = fetch
         self.cache = cache
         self.now = now or (lambda: datetime.now(timezone.utc))
         self.timer = timer
         self.snapshot = cache.read() if cache else None
-        self.lock = Lock()
+        self.changed = Condition()
+        self.worker = None
         self.next_attempt = 0
         self.error = ""
-        self.storage_warning = ""
+        self.storage_warning = history.warning if history is not None else ""
         self.preview = ()
 
+    def _refresh(self):
+        try:
+            snapshot = Snapshot(self.fetch(), self.now())
+            warning = ""
+            if self.cache:
+                try:
+                    self.cache.write(snapshot)
+                except OSError:
+                    warning = "The latest snapshot is available in memory only."
+            if self.history is not None:
+                warning = " ".join(filter(None, (warning, self.history.record(snapshot))))
+        except Exception as exc:
+            # Keep transport details out of UI and thread exception output.
+            error = exc if isinstance(exc, SyncError) else SyncError("Library refresh failed.")
+            with self.changed:
+                self.error = str(error)
+                self.preview = error.partial
+                self.next_attempt = self.timer() + max(60, error.retry_after)
+        else:
+            with self.changed:
+                self.snapshot = snapshot
+                self.storage_warning = warning
+                self.error = ""
+                self.preview = ()
+                self.next_attempt = self.timer() + DEBOUNCE
+        finally:
+            with self.changed:
+                self.worker = None
+                self.changed.notify_all()
+
     def view(self, *, force=False):
-        # Serialize readers during a refresh so overlapping requests reuse its result.
-        with self.lock:
+        with self.changed:
             snapshot = self.snapshot
             expired = snapshot is None or (self.now() - snapshot.synced_at).total_seconds() >= TTL
-            if (force or expired) and self.timer() >= self.next_attempt:
-                try:
-                    games = self.fetch()
-                except SyncError as error:
-                    self.error = str(error)
-                    self.preview = error.partial
-                    self.next_attempt = self.timer() + max(60, error.retry_after)
-                else:
-                    snapshot = self.snapshot = Snapshot(games, self.now())
-                    self.preview = ()
-                    self.error = self.storage_warning = ""
-                    self.next_attempt = self.timer() + DEBOUNCE
-                    if self.cache:
-                        try:
-                            self.cache.write(snapshot)
-                        except OSError:
-                            self.storage_warning = "The latest snapshot is available in memory only."
+            if (force or expired) and self.worker is None and self.timer() >= self.next_attempt:
+                self.worker = Thread(target=self._refresh, name="library-refresh", daemon=True)
+                self.worker.start()
+            if snapshot is None:
+                self.changed.wait_for(lambda: self.worker is None)
+                snapshot = self.snapshot
             stale = bool(snapshot and (self.error or (self.now() - snapshot.synced_at).total_seconds() >= TTL))
             return LibraryView(snapshot.games if snapshot else self.preview,
                                snapshot.synced_at if snapshot else None,
-                               stale, bool(not snapshot and self.preview), self.error or self.storage_warning)
+                               stale, bool(not snapshot and self.preview), self.error or self.storage_warning,
+                               self.worker is not None)

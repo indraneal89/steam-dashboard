@@ -88,36 +88,67 @@ class WorkerTests(unittest.TestCase):
             worker.join(timeout=3)
             self.assertFalse(worker.is_alive(), "Fixture worker did not finish.")
 
-    def test_nonblocking_queue_deduplicates_and_caps_each_run(self):
+    def test_whole_library_queue_is_nonblocking_and_deduplicated(self):
         entered, release = Event(), Event()
         called = []
         def fetch(appid):
             called.append(appid)
             entered.set()
             if not release.wait(3):
-                raise AssertionError("Page-serving thread was blocked waiting for Store.")
+                raise AssertionError("Page thread blocked on the Store.")
             return ACTION
+        cache = MagicMock()
+        cache.load.return_value = {}
+        store = StoreGenres(cache, fetch, spacing=0)
+        try:
+            ids = list(range(1, 171))
+            view, _ = store.snapshot(ids)
+            self.assertTrue(entered.wait(1))
+            self.assertTrue(all(r == PENDING for r in view.values()))
+            store.snapshot(ids)
+            self.assertEqual([1], called)
+            release.set()
+            self.finish(store)
+            self.assertEqual(ids, called)
+        finally:
+            release.set()
+            store.close()
+
+    def test_shared_budget_resets_at_midnight_and_priority_is_local(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from datetime import date, timedelta
+        from threading import get_ident
         with tempfile.TemporaryDirectory(dir=HERE) as temp:
-            cache = GenreCache(Path(temp) / "genres.sqlite3")
-            store = StoreGenres(cache, fetch, capacity=2, limit=3, spacing=0)
-            try:
-                view, _ = store.snapshot([1, 2, 3, 4])
-                self.assertTrue(entered.wait(1))
-                self.assertTrue(all(record == PENDING for record in view.values()))
-                store.snapshot([1, 2, 3, 4])
-                self.assertEqual([1], called)
-                release.set()
-                self.finish(store)
-                store.snapshot([1, 2, 3, 4])
-                self.finish(store)
-                view, note = store.snapshot([1, 2, 3, 4])
-                self.assertEqual([1, 2, 3], called)
-                self.assertEqual(PENDING, view[4])
-                self.assertIn("limit", note)
-                self.assertEqual(3, len(cache.load()))
-            finally:
-                release.set()
-                store.close()
+            path = Path(temp) / "budget.sqlite3"
+            today = date(2026, 11, 22)
+            caches = [GenreCache(path), GenreCache(path)]
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                slots = list(pool.map(lambda n: caches[n%2].reserve(today, 3), range(8)))
+            self.assertEqual(3,sum(slots))
+            self.assertTrue(GenreCache(path).reserve(today+timedelta(days=1),3))
+        main = get_ident()
+        cache = MagicMock()
+        cache.load.return_value = {}
+        work_threads = []
+        def worker_only(*args):
+            work_threads.append(get_ident())
+            return True
+        cache.reserve.side_effect = worker_only
+        cache.save.side_effect = worker_only
+        calls = []
+        def fetch(appid):
+            calls.append(appid)
+            worker_only()
+            return ACTION
+        store = StoreGenres(cache, fetch, spacing=0)
+        try:
+            genre_view([Game(5,"Low",4),Game(4,"Unknown",None),Game(3,"High",90),Game(2,"Zero",0)],store)
+            self.finish(store)
+            self.assertEqual([2,3,5,4],calls)
+            self.assertNotIn(main,work_threads)
+            cache.load.assert_called_once()
+        finally:
+            store.close()
 
     def test_cache_hit_expiry_retry_and_last_good_survives_restart(self):
         tick = [1000]
@@ -235,6 +266,6 @@ class GenreFeatureTests(unittest.TestCase):
         self.assertIn(b"Unplayed share unavailable", page)
         self.assertIn(b"No titles with known playtime", page)
         self.assertNotIn(b"% unplayed", page)
-        self.assertIn(b'aria-label="Action, unknown, 1 title"', page)
-        self.assertNotIn(b'aria-label="Action, unplayed,', page)
-        self.assertNotIn(b'aria-label="Action, played,', page)
+        self.assertIn(b'aria-label="Action: 1 unknown"', page)
+        self.assertNotIn(b'aria-label="Action: 0 unplayed', page)
+        self.assertNotIn(b'aria-label="Action: 0 played', page)

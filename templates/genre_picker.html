@@ -5,6 +5,6 @@
     <div class="genre-choices">
       {% for key, label in genre_data.options %}<label><input type="checkbox" name="genre" value="{{ key }}"{% if key in current.genre %} checked{% endif %}>{{ label }}</label>{% endfor %}
     </div>
-    {% if current.genre %}<a href="{{ url_for('index', q=current.q, status=current.status, sort=current.sort, _anchor='game-list') }}">Clear genres</a>{% endif %}
+    {% if current.genre %}<a href="{{ list_url(genre=[]) }}">Clear genres</a>{% endif %}
   </fieldset>
 </details>

@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
+  {% if view.refreshing %}<meta http-equiv="refresh" content="3">{% endif %}
   <title>Steam library · SteamDashboard</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='library.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='charts.css') }}">
@@ -15,34 +16,31 @@
     <div>
       <p class="source">{{ source_name }}</p>
       <h1>Steam library</h1>
-      <p class="sync">{% if view.synced_at %}Last successful {% if source_name == 'Steam Web API' %}sync{% else %}load{% endif %}
-        <time datetime="{{ view.synced_at.isoformat() }}">{{ view.synced_at.strftime('%Y-%m-%d %H:%M UTC') }}</time>{% if view.stale %} · Stale{% endif %}
-        {% else %}No successful sync yet{% endif %}</p>
+      <p class="sync">{% if view.synced_at %}{{ 'Synced' if source_name=='Steam Web API' else 'Loaded' }} {{ relative(view.synced_at) }} ·
+        <time datetime="{{ view.synced_at.isoformat() }}">{{ view.synced_at.astimezone().strftime('%d %b, %H:%M') }}</time>{% if source_name=='Steam Web API' %} · next auto-sync in {{ next_minutes }} min{% endif %}
+        {% if view.stale %} · Stale{% endif %}{% else %}No successful sync yet{% endif %}{% if view.refreshing %} · Refreshing…{% endif %}</p>
     </div>
+    <a class="jump" href="#game-list">Jump to game list</a>
     <form method="post" action="{{ url_for('refresh') }}">
       <input type="hidden" name="token" value="{{ token }}">
       {% for key, value in current.items() %}{% if key == 'genre' %}
         {% for choice in value %}<input type="hidden" name="genre" value="{{ choice }}">{% endfor %}
       {% else %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endif %}{% endfor %}
-      <button type="submit">Refresh</button>
+      <button type="submit">{{ 'Reload file' if source_name == 'Local CSV' else 'Refresh' }}</button>
     </form>
   </header>
 
   {% if view.message %}<p class="notice" role="status">{{ view.message }}
     {% if view.stale %}Showing the last successful snapshot.{% elif view.partial %}Showing available rows only.{% endif %}</p>{% endif %}
 
-  {% if charts is defined %}
-    {% if charts %}{% include 'charts.html' %}{% endif %}
-  {% else %}
-  <dl class="totals">
-    <div><dt>{{ 'Visible titles' if view.partial else 'Titles' }}</dt><dd>{{ view.games|length if view.synced_at or view.partial else '—' }}</dd></div>
-    {% for value in ('played','zero','unknown') %}<div><dt>{{ statuses[value] }}</dt><dd>{{ counts[value] if view.synced_at or view.partial else '—' }}</dd></div>{% endfor %}
-  </dl>
-  {% endif %}
+  {% if charts %}{% include 'charts.html' %}{% else %}<dl class="summary">{% for name in ['Titles','Known lifetime hours','Played','Unplayed','Last 2 weeks'] %}<div><dt>{{ name }}</dt><dd>—</dd></div>{% endfor %}</dl>{% endif %}
 
   <h2 class="list-title" id="game-list">Game list</h2>
   <form class="filters" action="{{ url_for('index', _anchor='game-list') }}" method="get" role="search">
-    <label>Search titles<input name="q" type="search" maxlength="250" placeholder="Game title" value="{{ current.q }}"></label>
+    <input type="hidden" name="gsort" value="{{ current.gsort }}">
+    {% if current.signal %}<input type="hidden" name="signal" value="{{ current.signal }}">{% endif %}
+    {% if current.hours %}<input type="hidden" name="hours" value="{{ current.hours }}">{% endif %}
+    <label>Search title or App ID<input name="q" type="search" maxlength="250" placeholder="Title or App ID" value="{{ current.q }}"></label>
     <label>Playtime<select name="status"><option value="">All statuses</option>
       {% for key, label in statuses.items() %}<option value="{{ key }}" {% if key == current.status %}selected{% endif %}>{{ label }}</option>{% endfor %}
     </select></label>
@@ -53,27 +51,38 @@
     <button class="primary" type="submit">Apply</button>
   </form>
 
+  {% if chips %}<nav class="chips" aria-label="Active filters">{% for label, href in chips %}<a href="{{ href }}" aria-label="Remove {{ label }}">{{ label }} ×</a>{% endfor %}
+  <a href="{{ url_for('index', _anchor='game-list') }}">Clear all</a></nav>{% endif %}
   <div class="result-bar">
-    <span>{{ (games|length ~ ' of ' ~ view.games|length ~ ' titles') if view.synced_at or view.partial else 'Library unavailable' }}</span>
+    <span>{{ (count ~ ' of ' ~ view.games|length ~ ' titles') if view.synced_at or view.partial else 'Library unavailable' }}</span>
     {% if view.synced_at or view.partial %}<a href="{{ url_for('download', **current) }}">Export {{ 'partial ' if view.partial else '' }}CSV <span aria-hidden="true">↓</span></a>{% endif %}
   </div>
   <table>
     <caption class="sr-only">Filtered Steam titles and lifetime playtime</caption>
-    <thead><tr><th scope="col">Game</th><th scope="col">Playtime</th><th scope="col" class="hours">Hours</th></tr></thead>
+    <thead><tr>{% for label,key,preferred in [('Game','title','title'),('Status','status','status'),('Hours','hours','hours_desc'),('Last played','last_played','last_played_desc'),('2 weeks','recent','recent_desc')] %}
+      {% set active = current.sort in [key,key ~ '_desc'] %}{% set down = current.sort.endswith('_desc') %}
+      <th scope="col"{% if active %} aria-sort="{{ 'descending' if down else 'ascending' }}"{% endif %}><a href="{{ list_url(sort=(key if down else key ~ '_desc') if active else preferred) }}">{{ label }}{% if active %} {{ '↓' if down else '↑' }}{% endif %}</a></th>
+    {% endfor %}</tr></thead>
     <tbody>
     {% for game in games %}
-      <tr><th scope="row">{{ game.title }}<small>App {{ game.appid }}</small>
+      <tr><th scope="row"><a class="game-title" href="https://store.steampowered.com/app/{{ game.appid }}/">{{ game.title }}</a>{% if flags[game.appid] in ['dormant','bounced'] %}<span class="flag">{{ signals[flags[game.appid]][0] }}</span>{% endif %}<small>App {{ game.appid }}</small>
         {% if genre_data is defined %}{% set info = genre_data.by_id[game.appid] %}
         <div class="game-genres" aria-label="Store genres">{% if info.labels %}{% for label in info.labels %}<span>{{ label }}</span>{% endfor %}{% else %}
           <em>{{ {'uncategorized':'Uncategorized', 'pending':'Genres pending', 'unavailable':'Genres unavailable'}[info.state] }}</em>{% endif %}</div>
         {% endif %}</th>
         <td><span class="state {{ game.status }}">{{ statuses[game.status] }}</span></td>
-        <td class="hours">{{ game.hours if game.minutes is not none else '—' }}</td></tr>
+        <td class="hours" aria-label="{{ 'Unknown playtime' if game.minutes is none else 'Lifetime hours' }}">{{ duration(game.minutes) }}</td>
+        <td class="last"><span class="phone-label">Last played </span>{% if game.last_played %}{% set t = from_stamp(game.last_played) %}<time datetime="{{ t.isoformat() }}">{{ t.astimezone().strftime('%d %b, %H:%M') }}</time><small>{{ relative(t) }}</small>{% else %}{{ 'Never' if game.minutes == 0 else '—' }}{% endif %}</td>
+        <td class="recent"><span class="phone-label">2 weeks </span>{% if game.minutes_2weeks is none %}<span aria-hidden="true">—</span><span class="sr-only">Unknown playtime</span>{% else %}{{ duration(game.minutes_2weeks) }}{% endif %}</td></tr>
     {% else %}
-      <tr><td colspan="3" class="empty">{% if view.synced_at or view.partial %}No games match this view.{% else %}No verified library is available.{% endif %}</td></tr>
+      <tr><td colspan="5" class="empty">{% if view.synced_at or view.partial %}No games match this view.{% else %}No verified library is available.{% endif %}</td></tr>
     {% endfor %}
     </tbody>
   </table>
+  {% if pages > 1 %}<nav class="pages" aria-label="Game list pages"><span>Showing {{ start + 1 }}–{{ start + games|length }} of {{ count }}</span>
+    {% for n in page_links %}<a href="{{ list_url(page=n) }}"{% if page==n %} aria-current="page"{% endif %}>{{ n }}</a>{% endfor %}
+    {% if page < pages %}<a href="{{ list_url(page=page+1) }}">Next</a>{% endif %}
+  </nav>{% endif %}
 </main>
 </body>
 </html>

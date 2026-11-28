@@ -164,7 +164,12 @@ class SnapshotTests(unittest.TestCase):
             self.assertFalse(library.view().stale)
             upstream.assert_called_once()
             tick[0] = TTL
-            failed = library.view()
+            def after_refresh():
+                library.view()
+                with library.changed:
+                    self.assertTrue(library.changed.wait_for(lambda: library.worker is None, timeout=3))
+                return library.view()
+            failed = after_refresh()
             self.assertTrue(failed.stale)
             self.assertEqual(initial.games, failed.games)
             self.assertEqual(initial.synced_at, failed.synced_at)
@@ -172,9 +177,9 @@ class SnapshotTests(unittest.TestCase):
             library.view(force=True)
             self.assertEqual(2, upstream.call_count)
             tick[0] += 60
-            self.assertTrue(library.view().stale)
+            self.assertTrue(after_refresh().stale)
             tick[0] += 60
-            self.assertEqual(2, len(library.view().games))
+            self.assertEqual(2, len(after_refresh().games))
             self.assertFalse(library.view().stale)
             self.assertEqual(now(), cache.read().synced_at)
             self.assertEqual(4, upstream.call_count)

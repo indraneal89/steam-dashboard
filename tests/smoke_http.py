@@ -96,14 +96,14 @@ def main():
             css = client.get(base + "/static/library.css", timeout=3)
             require(css.status_code == 200 and "@media" in css.text, "Responsive CSS unavailable.")
             charts_css = client.get(base + "/static/charts.css", timeout=3)
-            require(charts_css.status_code == 200 and ".curve-line" in charts_css.text, "Chart CSS unavailable.")
+            require(charts_css.status_code == 200 and ".histogram" in charts_css.text, "Chart CSS unavailable.")
             selected = client.get(base + "/", params={"q": "comet", "status": "played", "sort": "hours"},
                                   timeout=3)
             overview, table = selected.text.split("<tbody>", 1)
             require("Paper Comet" in table and "Northbound" not in table, "Table filters failed.")
-            require("Northbound" in overview and 'class="curve-line"' in overview and "40.7%" in overview
-                    and "33.3%" in overview and "3.68" in overview, "Library-wide charts or totals failed.")
-            require("1 of 12 titles" in selected.text and "0.02" in selected.text, "Minutes or count incorrect.")
+            require("Northbound" in overview and 'class="histogram"' in overview and "87.5%" in overview
+                    and "33.3%" in overview and "22.9 h" in overview, "Library-wide charts or totals failed.")
+            require("1 of 12 titles" in selected.text and "1 min" in selected.text, "Minutes or count incorrect.")
             link = html.unescape(re.search(r'href="([^"]*export\.csv[^"]*)"', selected.text).group(1))
             download = client.get(base + link, timeout=3)
             require(download.status_code == 200 and "attachment" in download.headers["Content-Disposition"],
@@ -119,7 +119,7 @@ def main():
             summary, table = enriched.text.split("<tbody>", 1)
             require("8 of 12" in summary and "2 of 3 with known playtime" in summary
                     and "66.7% unplayed" in summary and "Library by genre" in summary
-                    and 'aria-label="Indie, unknown, 1 title"' in summary, "Library-wide genre breakdown failed.")
+                    and 'aria-label="Indie: 1 unknown"' in summary, "Library-wide genre breakdown failed.")
             require("Quiet Harbor" in table and "Lantern Ferry" in table and "Amber Relay" in table
                     and "Where Maps End" not in table, "Multi-genre selection failed.")
             href = html.unescape(re.search(r'href="([^"]*export\.csv[^"]*)"', enriched.text).group(1))
@@ -147,6 +147,10 @@ def main():
             time.sleep(10.1)
             failed = client.post(base + "/refresh", headers={"Origin": base},
                                  data={"token": token(page)}, timeout=3)
+            deadline = time.monotonic() + 5
+            while "Could not read this CSV" not in failed.text and time.monotonic() < deadline:
+                time.sleep(.05)
+                failed = client.get(base, timeout=3)
             require("Stale" in failed.text and "Could not read this CSV" in failed.text
                     and "Paper Comet" in failed.text, "Failed refresh did not retain the snapshot.")
             print("CSV HTTP passed: imported the export and retained the last snapshot after a failed refresh.",
