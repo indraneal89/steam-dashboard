@@ -28,7 +28,7 @@ class DiskCache:
         try:
             with self.path.open(encoding="utf-8") as source:
                 data = json.load(source)
-            if data["version"] != 1 or not isinstance(data["games"], list):
+            if data["version"] not in (1, 2) or not isinstance(data["games"], list):
                 return None
             saved = datetime.fromisoformat(data["synced_at"])
             if saved.utcoffset() is None or saved > datetime.now(timezone.utc):
@@ -36,10 +36,12 @@ class DiskCache:
             games = []
             seen = set()
             for row in data["games"]:
-                game = Game(**row)
+                game = (Game(row["appid"], row["title"], row["minutes"]) if data["version"] == 1 else Game(**row))
                 if (not valid_appid(game.appid) or game.appid in seen
                         or not isinstance(game.title, str) or not game.title.strip()
-                        or (game.minutes is not None and not valid_minutes(game.minutes))):
+                        or (game.minutes is not None and not valid_minutes(game.minutes))
+                        or (game.last_played is not None and not valid_appid(game.last_played))
+                        or (game.minutes_2weeks is not None and not valid_minutes(game.minutes_2weeks))):
                     return None
                 games.append(game)
                 seen.add(game.appid)
@@ -49,7 +51,7 @@ class DiskCache:
 
     def write(self, snapshot):
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        data = {"version": 1, "synced_at": snapshot.synced_at.isoformat(),
+        data = {"version": 2, "synced_at": snapshot.synced_at.isoformat(),
                 "games": [asdict(game) for game in snapshot.games]}
         temp = None
         try:

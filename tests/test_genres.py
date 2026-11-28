@@ -215,7 +215,7 @@ class GenreFeatureTests(unittest.TestCase):
         self.assertIn(b'value="g:indie" checked', page.data)
         self.assertIn(b'value="g:adventure" checked', page.data)
         rows = list(csv.reader(io.StringIO(client.get("/export.csv", query_string=query).data.decode("utf-8-sig"))))
-        self.assertEqual(["appid","title","playtime_status","minutes","hours"], rows[0])
+        self.assertEqual(["appid","title","playtime_status","minutes","hours","last_played","minutes_2weeks"], rows[0])
         self.assertEqual(["Quiet Harbor", "Lantern Ferry", "Amber Relay"], [r[1] for r in rows[1:]])
         narrow = client.get("/", query_string=query+[("q","lantern")]).data.split(b"<tbody>")[1]
         self.assertIn(b"Lantern Ferry", narrow)

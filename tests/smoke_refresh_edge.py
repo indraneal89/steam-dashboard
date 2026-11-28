@@ -65,7 +65,7 @@ def main():
                 result.value.save_as(path)
                 with path.open(encoding="utf-8-sig", newline="") as source:
                     rows = list(csv.reader(source))
-                require(rows[0] == ["appid", "title", "playtime_status", "minutes", "hours"]
+                require(rows[0] == ["appid", "title", "playtime_status", "minutes", "hours", "last_played", "minutes_2weeks"]
                         and [row[1] for row in rows[1:]] == EXPECTED, "Browser CSV download differs from the table.")
                 print("Both browser submissions retained the filters and the downloaded CSV matched all three rows.")
                 check_genre_chart(page, base, temp)

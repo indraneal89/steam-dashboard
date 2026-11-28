@@ -109,8 +109,10 @@ def main():
             require(download.status_code == 200 and "attachment" in download.headers["Content-Disposition"],
                     "Export download failed.")
             rows = list(csv.reader(io.StringIO(download.content.decode("utf-8-sig"))))
-            require(rows == [["appid", "title", "playtime_status", "minutes", "hours"],
-                             ["103", "Paper Comet", "played", "1", "0.02"]], "Filtered CSV mismatch.")
+            require(len(rows) == 2 and rows[0] == ["appid", "title", "playtime_status", "minutes", "hours",
+                                                   "last_played", "minutes_2weeks"] and
+                    rows[1][:5] == ["103", "Paper Comet", "played", "1", "0.02"] and rows[1][6] == "0",
+                    "Filtered CSV mismatch.")
             path.write_bytes(download.content)
             genres = [("genre","g:adventure"), ("genre","g:indie"), ("status","zero"), ("sort","title_desc")]
             enriched = client.get(base + "/", params=genres, timeout=3)

@@ -62,7 +62,7 @@ class GameTests(unittest.TestCase):
         self.assertEqual(list(COLUMNS), rows[0])
         for row in rows[1:-1]:
             self.assertTrue(row[1].startswith("'"))
-        self.assertEqual(["unknown", "", ""], rows[1][2:])
+        self.assertEqual(["unknown", "", ""], rows[1][2:5])
         with tempfile.TemporaryDirectory(dir=HERE) as temp:
             path = Path(temp) / "input.csv"
             path.write_bytes(b"\xef\xbb\xbf" + data.encode())
@@ -265,7 +265,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual(origin, private_origin(origin))
         export = client.get("/export.csv?status=unknown")
         rows = list(csv.reader(io.StringIO(export.data.decode("utf-8-sig"))))
-        self.assertEqual([list(COLUMNS), ["104", "Signal Garden", "unknown", "", ""]], rows)
+        self.assertEqual([list(COLUMNS), ["104", "Signal Garden", "unknown", "", "", "", ""]], rows)
 
     def test_no_snapshot_no_empty_library_export_and_safe_html(self):
         no_data = Library(MagicMock(side_effect=SyncError("Credential unavailable.")))
