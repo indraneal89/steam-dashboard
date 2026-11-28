@@ -6,6 +6,7 @@ import time
 from collections import deque
 from contextlib import closing
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from threading import Event, Lock, Thread
 
 import requests
@@ -111,6 +112,17 @@ class GenreCache:
             pass
         return records
 
+    def reserve(self, day, daily_limit):
+        """Atomically count one outbound lookup across all instances before sending it."""
+        if daily_limit < 1:
+            return False
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with closing(sqlite3.connect(self.path, timeout=2)) as db, db:
+            db.execute("CREATE TABLE IF NOT EXISTS budget(day TEXT PRIMARY KEY, used INTEGER NOT NULL)")
+            result = db.execute("INSERT INTO budget(day,used) VALUES (?,1) ON CONFLICT(day) DO UPDATE "
+                                "SET used=used+1 WHERE used < ?", (day.isoformat(), daily_limit))
+            return result.rowcount == 1
+
     def save(self, appid, record, transient):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.path, timeout=2)) as db, db:
@@ -124,42 +136,45 @@ class GenreCache:
 
 
 class StoreGenres:
-    def __init__(self, cache, fetch=fetch_genres, *, capacity=64, limit=160, spacing=2, clock=time.time):
+    def __init__(self, cache, fetch=fetch_genres, *, daily_limit=1500, spacing=2, clock=time.time):
         self.cache, self.fetch, self.clock = cache, fetch, clock
-        self.capacity, self.limit, self.spacing = capacity, limit, spacing
+        self.daily_limit, self.spacing = daily_limit, spacing
         self.records = cache.load()
         self.jobs = deque()
-        self.scheduled = set()
-        self.started_count = 0
+        self.active = None
         self.resume_at = 0
+        self.budget_until = 0
         self.lock = Lock()
         self.stopped = Event()
         self.worker = None
         self.disk_error = False
+        self.budget_error = False
 
     def snapshot(self, appids):
-        # No disk access or Store request occurs on the page-serving thread.
+        # The caller supplies priority order. Reconcile pending jobs with the current library.
         now = self.clock()
         with self.lock:
             result = {}
-            for appid in appids:
+            pending = deque()
+            for appid in dict.fromkeys(appids):
                 record = self.records.get(appid)
                 result[appid] = record.info if record else PENDING
-                if ((record is None or record.retry_at <= now) and appid not in self.scheduled
-                        and len(self.scheduled) < self.capacity and self.started_count < self.limit):
-                    self.jobs.append(appid)
-                    self.scheduled.add(appid)
-                    self.started_count += 1
+                if appid != self.active and (record is None or record.retry_at <= now):
+                    pending.append(appid)
+            self.jobs = pending
             if self.jobs and self.worker is None and not self.stopped.is_set():
                 self.worker = Thread(target=self._work, name="steam-store-genres", daemon=True)
                 self.worker.start()
-            note = ""
-            if self.disk_error:
+            if self.budget_error:
+                note = "Store lookups are paused while the daily budget is unavailable."
+            elif self.budget_until > now:
+                note = "The daily Store lookup budget is used. Lookups resume after local midnight."
+            elif self.disk_error:
                 note = "The genre cache is available in memory only."
             elif self.resume_at > now + self.spacing:
                 note = "Steam Store lookups are paused for backoff."
-            elif self.started_count >= self.limit and not self.scheduled and PENDING in result.values():
-                note = "This session reached its Store lookup limit. Remaining titles can be checked on a later launch."
+            else:
+                note = ""
         return result, note
 
     def _work(self):
@@ -168,15 +183,29 @@ class StoreGenres:
                 if not self.jobs:
                     self.worker = None
                     return
-                appid = self.jobs.popleft()
                 wait = max(0, self.resume_at - self.clock())
-            # Long Retry-After dates can exceed a Windows wait handle's maximum timeout.
-            while wait > 0:
-                if self.stopped.wait(min(wait, 60)):
-                    return
-                wait = max(0, self.resume_at - self.clock())
-            if self.stopped.is_set():
-                return
+                if not wait:
+                    appid = self.active = self.jobs.popleft()
+            if wait:
+                self.stopped.wait(min(wait, 60))
+                continue
+            now = self.clock()
+            local_day = datetime.fromtimestamp(now).date()
+            try:
+                reserved = self.cache.reserve(local_day, self.daily_limit)
+                budget_error = False
+            except (OSError, sqlite3.Error):
+                reserved = False
+                budget_error = True
+            with self.lock:
+                self.budget_error = budget_error
+                if not reserved:
+                    midnight = datetime.combine(local_day + timedelta(days=1), datetime.min.time()).timestamp()
+                    self.budget_until = 0 if budget_error else midnight
+                    self.resume_at = now + 60 if budget_error else midnight
+                    self.jobs.appendleft(appid)
+                    self.active = None
+                    continue
             transient = False
             cooldown = self.spacing
             try:
@@ -199,7 +228,7 @@ class StoreGenres:
                 self.records[appid] = record
                 self.disk_error = disk_error
                 self.resume_at = now + cooldown
-                self.scheduled.discard(appid)
+                self.active = None
 
     def close(self):
         self.stopped.set()

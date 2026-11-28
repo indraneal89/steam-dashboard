@@ -1,68 +1,33 @@
 import unittest
-
 from dashboard import create_app
-from library_data import Game, SyncError
-from playtime_charts import summarize
+from library_data import Game
+from playtime_charts import BUCKETS, summarize
 from snapshot import Library
 
 
 class ChartTests(unittest.TestCase):
-    def test_counts_known_minutes_and_cumulative_shares(self):
-        games = [Game(1, "First", 60), Game(2, "Second", 30), Game(3, "Third", 6),
-                 Game(4, "Fourth", 4), Game(5, "Zero", 0), Game(6, "Unknown", None)]
-        result = summarize(games)
-        self.assertEqual([4, 1, 1], [s.count for s in result.breakdown])
-        self.assertEqual(5, result.known_titles)
-        self.assertEqual(100, result.known_minutes)
-        self.assertAlmostEqual(100, sum(s.percent for s in result.breakdown))
-        self.assertAlmostEqual(100 * 5 / 6, result.breakdown[-1].start)
-        self.assertEqual(((1, 60.0), (3, 96.0), (4, 100.0)), result.checkpoints)
-        self.assertEqual(((0, 0), (25, 60), (50, 90), (75, 96), (100, 100)), result.curve)
+    def test_bucket_boundaries_and_top_recent_shares(self):
+        minutes = [0,None,1,119,120,599,600,2999,3000,11999,12000]
+        games = [Game(i+1, f"Title {i}", m, None, i if m else None) for i,m in enumerate(minutes)]
+        summary = summarize(games)
+        self.assertEqual([2,2,2,2,1],list(summary.buckets.values()))
+        self.assertAlmostEqual(100, summary.top_share)
+        self.assertEqual(5,len(summary.recent))
+        self.assertEqual(9,summary.recent_count)
+        client = create_app(Library(lambda: games),"Fixture").test_client()
+        for key,count in summary.buckets.items():
+            page = client.get("/",query_string={"hours":key}).data
+            self.assertEqual(count,page.count(b'<th scope="row">'))
+            self.assertIn(b"11 titles in the full snapshot",page)
+        self.assertIn(b"Nothing played in the last two weeks",create_app(Library(lambda: ()),"Fixture").test_client().get("/").data)
+    def test_legacy_snapshot_does_not_claim_zero_recent_playtime(self):
+        app = create_app(Library(lambda: (Game(1, "Legacy", 30),)), "Fixture")
+        page = app.test_client().get("/").data
+        self.assertIn(b"Two-week playtime unavailable.", page)
+        self.assertNotIn(b"Nothing played in the last two weeks.", page)
 
-    def test_ties_rank_deterministically_and_top_ten_is_capped(self):
-        games = [Game(i, "Tie", 1) for i in range(13, 1, -1)] + [Game(1, "Alpha", 1)]
-        result = summarize(games)
-        self.assertEqual(list(range(1, 11)), [game.appid for game in result.ranked])
-        self.assertAlmostEqual(100 * 10 / 13, dict(result.checkpoints)[10])
-        self.assertEqual(13, result.known_minutes)
-        self.assertEqual((100, 100), result.curve[-1])
-
-    def test_empty_zero_unknown_and_single_title(self):
-        for games, known in [([], 0), ([Game(1, "A", None)], 0), ([Game(1, "B", 0)], 1)]:
-            with self.subTest(games=games):
-                result = summarize(games)
-                self.assertEqual(known, result.known_titles)
-                self.assertEqual(0, result.known_minutes)
-                self.assertEqual(((), (), ()), (result.ranked, result.curve, result.checkpoints))
-        solo = summarize([Game(1, "One minute", 1)])
-        self.assertEqual(((1, 100),), solo.checkpoints)
-        self.assertEqual(((0, 0), (100, 100)), solo.curve)
-        many = summarize([Game(n, str(n), 1) for n in range(1, 10001)])
-        self.assertLessEqual(len(many.curve), 104)
-        self.assertEqual((100, 100), many.curve[-1])
-
-    def test_partial_and_failed_responses_have_distinct_chart_states(self):
-        def partial():
-            raise SyncError("Incomplete.", partial=(Game(1, "<Leader>", 60), Game(2, "Hidden", None)))
-        client = create_app(Library(partial), "Fixture").test_client()
-        page = client.get("/?status=zero")
-        overview, table = page.data.split(b'<table>', 1)
-        self.assertIn(b"Partial library", overview)
-        self.assertIn(b"2 available titles", overview)
-        self.assertIn(b"&lt;Leader&gt;", overview)
-        self.assertNotIn(b"&lt;Leader&gt;", table)
-        self.assertIn(b"No games match", table)
-        self.assertIn(b"100.0%", overview)
-        self.assertNotIn("unsafe-inline", page.headers["Content-Security-Policy"])
-        self.assertNotIn(b" style=", page.data)
-        self.assertNotIn(b"<script", page.data)
-
-        def unavailable():
-            raise SyncError("Unavailable.")
-        fail = create_app(Library(unavailable), "Fixture").test_client().get("/")
-        self.assertNotIn(b'id="concentration-title"', fail.data)
-        for value, text in [(0, b"Known playtime totals zero"), (None, b"Playtime is unknown for every")]:
-            client = create_app(Library(lambda: (Game(1, "Sample", value),)), "Fixture").test_client()
-            final = client.get("/").data
-            self.assertIn(text, final)
-            self.assertNotIn(b'class="curve-line"', final)
+    def test_rank_ties_and_unknown_time(self):
+        result = summarize([Game(i,"Tie",1) for i in range(15,0,-1)]+[Game(16,"Unknown",None)])
+        self.assertEqual(list(range(1,11)),[g.appid for g in result.ranked])
+        self.assertEqual(15,result.known_titles)
+        self.assertAlmostEqual(100*10/15,result.top_share)

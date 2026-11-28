@@ -38,3 +38,20 @@ small { display: block; margin-top: 4px; font-size: .76rem; font-weight: 400; }
   .totals div { padding: 10px 0; }
   th, td { padding: 10px 5px; }
 }
+.chips, .pages { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:12px 0; }
+.chips a,.pages a,thead a,.game-title { display:inline-flex; min-height:44px; align-items:center; }
+.chips a,.pages a { border:1px solid #405462; border-radius:999px; padding:0 12px; }
+.phone-label { display:none; }
+.state { display:inline-block; border-radius:999px; padding:4px 9px; }
+.state.played { background:#1d3a33;color:#9fe8d3; } .state.zero { background:#1f2e47;color:#b9cff5; } .state.unknown {background:#3a3020;color:#f0cf9c;}
+@media (max-width:650px){
+table,tbody {display:block;} thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;} thead:focus-within {display:block;position:static;clip-path:none;width:auto;height:auto;overflow:visible;} thead:focus-within tr {display:flex;flex-wrap:wrap;}
+tbody tr {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;background:#16232d;border:1px solid #2e404c;border-radius:14px;padding:14px;margin:8px 0;}
+tbody th,tbody td {border:0;padding:0;} tbody th {grid-area:1/1/3/2;} td.hours {grid-area:1/2;} td:has(.state) {grid-area:2/2;text-align:right;} .phone-label {display:inline;color:#abbec9;}
+.last,.recent {font-size:.8rem;} .recent {text-align:right;} .empty{grid-column:1/-1;}
+}
+:root {background:#0f1820;font-size:14px;--ground:#0f1820;--surface:#16232d;--raised:#1b2b36;--line:#263844;--faint:#8fa3b0;}
+main {max-width:1500px;} h1{font-size:44px;} header {flex-wrap:wrap;} header>div{margin-right:auto;}
+a {min-height:44px;min-width:44px;display:inline-flex;align-items:center;} button,input:not([type=checkbox]),select,summary {min-height:44px;}
+a:focus-visible,button:focus-visible,summary:focus-visible {outline:3px solid #9be4dc;outline-offset:2px;}
+@media(max-width:650px){h1{font-size:30px;}.jump{font-size:13px;}}

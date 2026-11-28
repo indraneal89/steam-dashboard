@@ -62,7 +62,7 @@ class GameTests(unittest.TestCase):
         self.assertEqual(list(COLUMNS), rows[0])
         for row in rows[1:-1]:
             self.assertTrue(row[1].startswith("'"))
-        self.assertEqual(["unknown", "", ""], rows[1][2:])
+        self.assertEqual(["unknown", "", ""], rows[1][2:5])
         with tempfile.TemporaryDirectory(dir=HERE) as temp:
             path = Path(temp) / "input.csv"
             path.write_bytes(b"\xef\xbb\xbf" + data.encode())
@@ -164,7 +164,12 @@ class SnapshotTests(unittest.TestCase):
             self.assertFalse(library.view().stale)
             upstream.assert_called_once()
             tick[0] = TTL
-            failed = library.view()
+            def after_refresh():
+                library.view()
+                with library.changed:
+                    self.assertTrue(library.changed.wait_for(lambda: library.worker is None, timeout=3))
+                return library.view()
+            failed = after_refresh()
             self.assertTrue(failed.stale)
             self.assertEqual(initial.games, failed.games)
             self.assertEqual(initial.synced_at, failed.synced_at)
@@ -172,9 +177,9 @@ class SnapshotTests(unittest.TestCase):
             library.view(force=True)
             self.assertEqual(2, upstream.call_count)
             tick[0] += 60
-            self.assertTrue(library.view().stale)
+            self.assertTrue(after_refresh().stale)
             tick[0] += 60
-            self.assertEqual(2, len(library.view().games))
+            self.assertEqual(2, len(after_refresh().games))
             self.assertFalse(library.view().stale)
             self.assertEqual(now(), cache.read().synced_at)
             self.assertEqual(4, upstream.call_count)
@@ -265,7 +270,7 @@ class WebTests(unittest.TestCase):
         self.assertEqual(origin, private_origin(origin))
         export = client.get("/export.csv?status=unknown")
         rows = list(csv.reader(io.StringIO(export.data.decode("utf-8-sig"))))
-        self.assertEqual([list(COLUMNS), ["104", "Signal Garden", "unknown", "", ""]], rows)
+        self.assertEqual([list(COLUMNS), ["104", "Signal Garden", "unknown", "", "", "", ""]], rows)
 
     def test_no_snapshot_no_empty_library_export_and_safe_html(self):
         no_data = Library(MagicMock(side_effect=SyncError("Credential unavailable.")))

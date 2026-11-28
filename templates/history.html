@@ -1,0 +1,9 @@
+<section class="chart-card weekly"><h3>Hours per week</h3>
+{% if history.days < 2 %}<p>History starts with your next sync. Weekly hours appear after two days.</p>{% else %}
+<p class="chart-unit">Changes in recorded minutes are attributed to the week of the later observation. A gap may span several weeks.</p>
+{% set measured=history.measured %}{% set values=measured|map(attribute=1)|list %}{% set peak=values|max if values else 0 %}
+<ul class="weeks">{% for week, m in history.weeks %}<li{% if loop.last %} class="this-week"{% endif %}><span>{{ week.strftime('%d %b') }}{{ ' · so far' if loop.last else '' }}</span>
+<svg viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true">{% if m is not none and peak %}<rect width="{{ 100*m/peak }}" height="1"/>{% endif %}</svg>
+<strong>{{ duration(m) if m is not none else 'No data' }}</strong></li>{% endfor %}</ul>
+<dl class="week-stats"><div><dt>12-week total</dt><dd>{{ duration(values|sum) if values else '—' }}</dd></div><div><dt>Weekly average</dt><dd>{{ duration((values|sum/values|length)|round|int) if values else '—' }}</dd></div>
+<div><dt>Best week</dt><dd>{% if measured %}{% set best=measured|max(attribute=1) %}{{ best[0].strftime('%d %b') }} · {{ duration(best[1]) }}{% else %}—{% endif %}</dd></div></dl>{% endif %}</section>

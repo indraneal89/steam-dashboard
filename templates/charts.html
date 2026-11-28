@@ -1,85 +1,38 @@
+{% macro time_value(minutes) %}{% if minutes is none %}<span aria-hidden="true">—</span><span class="sr-only">Unknown playtime</span>{% else %}{{ duration(minutes) }}{% endif %}{% endmacro %}
+{% macro delta(key) %}{% if key in deltas %}{% set v, day=deltas[key] %}<small class="delta">{{ '+' if v >= 0 else '−' }}{{ duration(v|abs) if key in ['minutes','recent'] else v|abs }} since {{ day.strftime('%d %b') }}</small>{% endif %}{% endmacro %}
 <section class="overview" aria-labelledby="overview-title">
-  <div class="section-head">
-    <div>
-      <h2 id="overview-title">Library overview</h2>
-      <p>{% if view.partial %}Partial library &middot; {{ view.games|length }} available titles{% elif view.stale %}Last successful snapshot &middot; {{ view.games|length }} titles{% else %}All {{ view.games|length }} titles in this snapshot{% endif %}. Filters apply to the game list below.</p>
-    </div>
-    <a class="list-link" href="#game-list">Game list <span aria-hidden="true">&darr;</span></a>
-  </div>
-
+  <h2 id="overview-title">Library overview</h2>
+  <p class="chart-unit">{% if view.partial %}Partial library · {{ view.games|length }} available titles{% else %}{{ view.games|length }} titles in the full snapshot{% endif %}. Filters apply to the game list.</p>
+  <dl class="summary">
+    <div><dt>Titles</dt><dd>{{ view.games|length }}</dd>{{ delta('titles') }}</div>
+    <div><dt>Known lifetime hours</dt><dd>{{ time_value(charts.known_minutes if charts.known_titles else none) }}</dd><small>{{ charts.breakdown[2].count }} titles have unknown playtime</small>{{ delta('minutes') }}</div>
+    {% for s in charts.breakdown[:2] %}<div><dt>{{ statuses[s.status] }}</dt><dd>{{ s.count }}</dd><small>{{ '%.1f%%'|format(s.percent) if view.games else '—' }} of library</small>{{ delta('played' if s.status=='played' else 'unplayed') }}</div>{% endfor %}
+    <div><dt>Last 2 weeks</dt><dd>{{ time_value(charts.recent_minutes) }}</dd><small>{% if charts.recent_minutes is none %}Two-week playtime unavailable{% else %}across {{ charts.recent_count }} games{% endif %}</small>{{ delta('recent') }}</div>
+  </dl>
   <div class="chart-grid">
-    <section class="chart-card" aria-labelledby="breakdown-title">
-      <h3 id="breakdown-title">Playtime breakdown</h3>
-      <p class="chart-unit">Share of titles by playtime status</p>
-      <div class="breakdown-plot">
-        <div class="ring">
-          <svg viewBox="0 0 120 120" aria-hidden="true" focusable="false">
-            <g transform="rotate(-90 60 60)" fill="none" stroke-width="12">
-              <circle class="ring-track" cx="60" cy="60" r="51"/>
-              {% for s in charts.breakdown if s.count %}
-              <circle class="arc arc-{{ s.status }}" cx="60" cy="60" r="51" pathLength="100"
-                      stroke-dasharray="{{ s.percent }} 100" stroke-dashoffset="{{ -s.start }}"/>
-              {% endfor %}
-            </g>
-          </svg>
-          <div class="ring-label"><strong>{{ '{:,}'.format(view.games|length) }}</strong><span>{{ 'title' if view.games|length == 1 else 'titles' }}</span></div>
-        </div>
-        <ul class="legend">
-          {% for s in charts.breakdown %}
-          <li><span class="legend-name"><i class="swatch swatch-{{ s.status }}" aria-hidden="true"></i>{{ statuses[s.status] }}</span>
-              <strong>{{ '{:,}'.format(s.count) }}</strong>
-              <span class="legend-share">{{ '{:.1f}%'.format(s.percent) if view.games else '—' }}</span></li>
-          {% endfor %}
-        </ul>
-      </div>
-    </section>
-
-    <section class="chart-card" aria-labelledby="concentration-title">
-      <h3 id="concentration-title">Playtime concentration</h3>
-      <p class="chart-unit">Cumulative share of known lifetime minutes</p>
-      {% if charts.curve %}
-      <div class="curve-plot" aria-hidden="true">
-        <div class="y-axis"><span>100%</span><span>50%</span><span>0%</span></div>
-        <svg viewBox="0 0 100 100" preserveAspectRatio="none" focusable="false">
-          {% set points %}{% for x, share in charts.curve %}{{ '%.5f,%.5f'|format(x, 100-share) }} {% endfor %}{% endset %}
-          <polygon class="curve-area" points="0,100 {{ points }} 100,100"/>
-          <path class="grid-lines" d="M0 0H100 M0 50H100 M0 100H100" vector-effect="non-scaling-stroke"/>
-          <polyline class="curve-line" points="{{ points }}" vector-effect="non-scaling-stroke"/>
-        </svg>
-        <div class="x-axis"><span>0</span><span>Titles ranked by hours</span><span>{{ '{:,}'.format(charts.breakdown[0].count) }}</span></div>
-      </div>
-      <dl class="milestones" aria-label="Cumulative shares by game rank">
-        {% for rank, share in charts.checkpoints %}<div><dt>Top {{ rank }}</dt><dd>{{ '{:.1f}%'.format(share) }}</dd></div>{% endfor %}
-      </dl>
-      {% else %}
-      <p class="chart-empty">{% if charts.known_titles %}Known playtime totals zero minutes. A share cannot be calculated.{% elif view.games %}Playtime is unknown for every available title.{% else %}This snapshot contains no titles.{% endif %}</p>
-      {% endif %}
-    </section>
+    <section class="chart-card"><h3>Playtime breakdown</h3>
+      <div class="breakdown-plot"><div class="ring"><svg viewBox="0 0 120 120" aria-hidden="true"><g transform="rotate(-90 60 60)" fill="none" stroke-width="12">
+        <circle class="ring-track" cx="60" cy="60" r="51"/>{% for s in charts.breakdown if s.count %}<circle class="arc-{{ s.status }}" cx="60" cy="60" r="51" pathLength="100" stroke-dasharray="{{ s.percent }} 100" stroke-dashoffset="{{ -s.start }}"/>{% endfor %}</g></svg>
+        <div class="ring-label"><strong>{{ view.games|length }}</strong><span>titles</span></div></div>
+      <ul class="legend">{% for s in charts.breakdown %}<li><a href="{{ list_url(status=s.status) }}"><i class="swatch swatch-{{ s.status }}"></i>{{ statuses[s.status] }} <strong>{{ s.count }}</strong></a></li>{% endfor %}</ul></div>
+      <p class="chart-unit">Unplayed (zero recorded minutes).</p></section>
+    <section class="chart-card"><h3>How long you played</h3><p class="chart-unit">Titles by lifetime playtime</p>
+      <div class="histogram">{% set peak = charts.buckets.values()|max %}{% for key, count in charts.buckets.items() %}<a href="{{ list_url(hours=key) }}" aria-label="{{ buckets[key][2] }}, {{ count }} titles"><strong>{{ count }}</strong>
+        <svg viewBox="0 0 20 100" preserveAspectRatio="none" aria-hidden="true"><rect x="1" width="18" y="{{ 100-100*count/peak if peak else 100 }}" height="{{ 100*count/peak if peak else 0 }}"/></svg><span>{{ buckets[key][2] }}</span></a>{% endfor %}</div></section>
+    <section class="chart-card"><h3>Recently played</h3><ol class="activity-list">{% for g in charts.recent %}<li><a href="https://store.steampowered.com/app/{{ g.appid }}/">{{ g.title }}</a>
+      <span>{{ duration(g.minutes_2weeks) }} · {% if g.last_played %}{% set stamp=from_stamp(g.last_played) %}<time datetime="{{ stamp.isoformat() }}" title="{{ stamp.astimezone().strftime('%d %b, %H:%M') }}">{{ relative(stamp) }}</time>{% else %}Last played unknown{% endif %}</span>
+      <svg viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true"><rect width="{{ 100*g.minutes_2weeks/charts.recent[0].minutes_2weeks }}" height="1"/></svg></li>{% else %}<li>{{ 'Two-week playtime unavailable.' if view.games and charts.recent_minutes is none else 'Nothing played in the last two weeks.' }}</li>{% endfor %}</ol></section>
   </div>
-
-  <section class="chart-card ranking" aria-labelledby="ranking-title">
-    <div class="ranking-head">
-      <div><h3 id="ranking-title">Most-played games</h3><p class="chart-unit">Up to 10 titles ranked by lifetime hours</p></div>
-      <div class="hours-total">
-        <span>Known lifetime hours</span>
-        <strong>{% if charts.known_titles %}{{ '{:,.2f}'.format(charts.known_minutes / 60) }} <small>h</small>{% else %}&mdash;{% endif %}</strong>
-      </div>
-    </div>
-    {% if charts.ranked %}
-    <ol class="rank-list" aria-label="Games by lifetime hours">
-      {% for game in charts.ranked %}
-      <li>
-        <span class="rank-no" aria-hidden="true">{{ '%02d'|format(loop.index) }}</span>
-        <span class="rank-title">{{ game.title }}</span>
-        <svg class="rank-bar" viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true" focusable="false">
-          <rect class="bar-track" width="100" height="1"/>
-          <rect class="bar-fill" width="{{ 100 * game.minutes / charts.ranked[0].minutes }}" height="1"/>
-        </svg>
-        <span class="rank-hours">{{ '{:,.2f}'.format(game.minutes / 60) }} h</span>
-      </li>
-      {% endfor %}
-    </ol>
-    {% else %}<p class="chart-empty">No titles with positive recorded playtime to rank.</p>{% endif %}
+  <section class="chart-card ranking"><div class="ranking-head"><div><h3>Most-played games</h3><p class="chart-unit">{% if charts.top_share is not none %}Top 10 hold {{ '%.1f%%'|format(charts.top_share) }} of known hours{% else %}No positive recorded playtime{% endif %}</p></div><a href="{{ url_for('index', sort='hours_desc', _anchor='game-list') }}">See all by hours</a></div>
+    <ol class="rank-list">{% for g in charts.ranked %}<li><span class="rank-no">{{ loop.index }}</span><a class="rank-title" href="https://store.steampowered.com/app/{{ g.appid }}/">{{ g.title }}</a>
+      <svg class="rank-bar" viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true"><rect class="bar-track" width="100" height="1"/><rect class="bar-fill" width="{{ 100*g.minutes/charts.ranked[0].minutes }}" height="1"/></svg><span class="rank-hours">{{ duration(g.minutes) }} · {{ '%.1f%%'|format(100*g.minutes/charts.known_minutes) }}</span></li>{% endfor %}</ol>
   </section>
-  {% if genre_data is defined %}{% include 'genre_chart.html' %}{% endif %}
+  <div class="backlog-grid"><section class="chart-card"><h3>Backlog signals</h3>
+    {% for key, info in signals.items() %}<a class="signal" href="{{ list_url(signal=key) }}"><span><strong>{{ info[0] }}</strong><small>{{ info[1] }}</small></span><b>{{ signal_counts[key] }}</b></a>{% endfor %}
+  </section>
+  {% if suggestion %}<section class="chart-card" id="play-next"><h3>Play next</h3><h4>{{ suggestion.game.title }}</h4><p>{{ suggestion.genres|join(' · ') }}. You've played {{ suggestion.best.played }} {{ suggestion.best.label }} titles and {{ suggestion.best.unplayed }} are still unplayed.</p>
+    <a class="action" href="https://store.steampowered.com/app/{{ suggestion.game.appid }}/">Open Store page</a>
+    {% if suggestion.count > 1 %}<a class="action" href="{{ url_for('index',pick=suggestion.next_pick,_anchor='play-next',**current) }}">Suggest another</a>{% endif %}</section>{% endif %}</div>
+  {% if history %}{% include 'history.html' %}{% endif %}
+  {% include 'genre_chart.html' %}
 </section>

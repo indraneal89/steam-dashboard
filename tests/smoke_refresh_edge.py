@@ -7,6 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 from playwright.sync_api import expect, sync_playwright
 
 from browser_genre_checks import check_genre_chart
+from browser_redesign_checks import check_redesign
 from smoke_http import require, running
 
 
@@ -16,7 +17,7 @@ EXPECTED = ["Quiet Harbor", "Lantern Ferry", "Amber Relay"]
 def check_view(page):
     rows = page.locator("tbody th[scope=row]")
     expect(rows).to_have_count(3)
-    titles = rows.evaluate_all("(rows) => rows.map(row => row.firstChild.textContent.trim())")
+    titles = rows.evaluate_all("(rows) => rows.map(row => row.querySelector('.game-title').textContent.trim())")
     require(titles == EXPECTED, "The filtered game order changed.")
     query = parse_qs(urlsplit(page.url).query)
     require(query.get("status") == ["zero"] and query.get("sort") == ["title_desc"]
@@ -65,10 +66,11 @@ def main():
                 result.value.save_as(path)
                 with path.open(encoding="utf-8-sig", newline="") as source:
                     rows = list(csv.reader(source))
-                require(rows[0] == ["appid", "title", "playtime_status", "minutes", "hours"]
+                require(rows[0] == ["appid", "title", "playtime_status", "minutes", "hours", "last_played", "minutes_2weeks"]
                         and [row[1] for row in rows[1:]] == EXPECTED, "Browser CSV download differs from the table.")
                 print("Both browser submissions retained the filters and the downloaded CSV matched all three rows.")
                 check_genre_chart(page, base, temp)
+                check_redesign(page, base)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 import argparse
 import csv
 import hmac
+import math
 import os
 import re
 import secrets
@@ -10,9 +11,12 @@ from urllib.parse import urlsplit
 from flask import Flask, Response, abort, redirect, render_template, request, url_for
 from waitress import serve
 
+from backlog import SIGNALS, signal_for, suggest
+from display import duration, from_stamp, relative
+from history import History, demo_report, tile_deltas
 from genre_view import DEMO_GENRES, DEMO_LIBRARY, SPECIAL, genre_view, match_genres
 from library_data import SORTS, STATUSES, SyncError, csv_text, import_csv, select_games
-from playtime_charts import summarize
+from playtime_charts import BUCKETS, in_bucket, summarize
 from snapshot import DiskCache, Library
 from steam_source import SteamSource
 from store_genres import GenreCache, StaticGenres, StoreGenres
@@ -34,6 +38,7 @@ def private_origin(value):
 
 def create_app(library, source_name, port=8765, public_origin=None, genre_provider=None):
     genre_provider = genre_provider or StaticGenres()
+    demo_history = demo_report(DEMO_LIBRARY, library.now().astimezone().date()) if source_name == "Synthetic demo" else None
     app = Flask(__name__)
     hosts = ["localhost", "127.0.0.1"]
     origins = {f"http://{host}:{port}" for host in hosts}
@@ -61,11 +66,18 @@ def create_app(library, source_name, port=8765, public_origin=None, genre_provid
         genres = list(dict.fromkeys(value for value in data.getlist("genre")
                                     if value in SPECIAL or (value.startswith("g:") and len(value) <= 102)))
         return {"q": data.get("q", "")[:250], "status": status if status in STATUSES else "",
-                "sort": sort if sort in SORTS else "title", "genre": genres[:100]}
+                "sort": sort if sort in SORTS else "title", "genre": genres[:100], "gsort": "unplayed" if data.get("gsort") == "unplayed" else "titles",
+                "hours": data.get("hours") if data.get("hours") in BUCKETS else "",
+                "signal": data.get("signal") if data.get("signal") in SIGNALS else ""}
 
     def selection(view, current):
         metadata = genre_view(view.games, genre_provider)
         games = select_games(view.games, current["q"], current["status"], current["sort"])
+        if current["hours"]:
+            games = [g for g in games if in_bucket(g, current["hours"])]
+        if current["signal"]:
+            now = library.now()
+            games = [g for g in games if signal_for(g, now) == current["signal"]]
         return match_genres(games, metadata, current["genre"]), metadata
 
     @app.get("/")
@@ -73,8 +85,41 @@ def create_app(library, source_name, port=8765, public_origin=None, genre_provid
         current = filters(request.args)
         view = library.view()
         selected, metadata = selection(view, current)
-        return render_template("index.html", games=selected, view=view, current=current,
-                               genre_data=metadata, live_genres=isinstance(genre_provider, StoreGenres),
+        if current["gsort"] == "unplayed":
+            metadata.bars.sort(key=lambda b: (b.unplayed_share is None, -(b.unplayed_share or 0), -b.total, b.label.casefold()))
+        spacing = getattr(genre_provider, "spacing", None)
+        genre_eta = math.ceil(metadata.coverage["pending"] * spacing / 60) if spacing is not None else None
+        count = len(selected)
+        pages = max(1, (count + 99) // 100)
+        page = max(1, min(pages, request.args.get("page", 1, type=int)))
+        start = (page - 1) * 100
+
+        def list_url(**changes):
+            return url_for("index", _anchor="game-list", **(current | changes))
+
+        chips = []
+        for key, default, lookup in (("q", "", {}), ("status", "", STATUSES), ("sort", "title", SORTS),
+                                     ("hours", "", {k:v[2] for k,v in BUCKETS.items()}),
+                                     ("signal", "", {k:v[0] for k,v in SIGNALS.items()})):
+            value = current[key]
+            if value != default:
+                chips.append((lookup.get(value, value), list_url(**{key: default})))
+        genre_names = dict(metadata.options)
+        for value in current["genre"]:
+            chips.append((genre_names.get(value, value), list_url(genre=[g for g in current["genre"] if g != value])))
+        now = library.now()
+        flags = {g.appid: signal_for(g, now) for g in view.games}
+        signal_counts = {key: sum(flag == key for flag in flags.values()) for key in SIGNALS}
+        suggestion = suggest(view.games, metadata, now, request.args.get("pick", 0, type=int))
+        history = library.history.report if library.history is not None else demo_history
+        deltas = tile_deltas(history, view.games, view.synced_at.astimezone().date()) if view.synced_at else {}
+        return render_template("index.html", history=history, deltas=deltas, signals=SIGNALS, signal_counts=signal_counts, flags=flags,
+                               suggestion=suggestion, games=selected[start:start + 100], view=view, current=current,
+                               count=count, page=page, pages=pages, start=start, list_url=list_url, chips=chips,
+                               page_links=sorted({1, pages, *range(max(1,page-2), min(pages,page+2)+1)}),
+                               buckets=BUCKETS, next_minutes=max(0, math.ceil((900 - (now-view.synced_at).total_seconds()) / 60)) if view.synced_at else None,
+                               duration=duration, from_stamp=from_stamp, relative=lambda t: relative(t, now), now=now,
+                               genre_data=metadata, genre_eta=genre_eta, live_genres=isinstance(genre_provider, StoreGenres),
                                statuses=STATUSES, sorts=SORTS, source_name=source_name, token=token,
                                charts=summarize(view.games) if view.synced_at or view.partial else None)
 
@@ -138,7 +183,7 @@ def main():
         if not local_data:
             parser.error("The runtime account needs a Windows local application data directory.")
         path = Path(local_data) / "SteamDashboard" / f"library-{steamid}.json"
-        library = Library(SteamSource(steamid), DiskCache(path))
+        library = Library(SteamSource(steamid), DiskCache(path), history=History(path.parent / f"history-{steamid}.sqlite3"))
         genre_provider = StoreGenres(GenreCache(path.parent / "store-genres.sqlite3"))
         name = "Steam Web API"
     app = create_app(library, name, args.port, args.tailnet_origin, genre_provider)
